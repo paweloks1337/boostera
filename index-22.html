@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boostera – panel klipów</title>
+<style>
+:root{--bg:#f3f5f9;--card:#ffffff;--tx:#14181f;--mu:#5d6676;--ac:#2446d6;--ln:#dde2ec;--ok:#12794f;--er:#c42b2b}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1118;--card:#171b25;--tx:#eceff5;--mu:#97a0b1;--ac:#7f98ff;--ln:#272d3b;--ok:#4ad49a;--er:#ff7b7b}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:620px;padding:14px;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font-size:22px;margin:6px 0 2px}
+h2{font-size:17px;margin:0 0 6px}
+p{margin:4px 0 8px}
+.m{color:var(--mu);font-size:13.5px}
+.c{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:14px;margin:12px 0}
+input,select,button{width:100%;padding:12px;margin:4px 0;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+button{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+@media (prefers-color-scheme:dark){button{color:#0e1118}}
+button.s{width:auto;padding:5px 10px;margin:0;background:transparent;color:var(--er);border-color:var(--ln);font-weight:500}
+.r{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--ln);font-size:14px}
+.r span,.r a{overflow-wrap:anywhere}
+a{color:var(--ac)}
+label.k{display:flex;gap:10px;align-items:center;margin:6px 0}
+label.k input{width:auto;margin:0}
+#msg{position:sticky;top:0;z-index:5;padding:10px 12px;border-radius:8px;background:var(--card);border:1px solid var(--ln);font-size:14px;display:none}
+</style>
+</head>
+<body>
+<h1>Boostera – panel klipów</h1>
+<p class="m">Wgrywaj materiały, ustaw generator i odbieraj gotowe klipy. Wszystko trafia do Twojego prywatnego repozytorium na GitHubie.</p>
+<div id="msg"></div>
+
+<div class="c">
+  <h2>Połączenie z GitHubem</h2>
+  <input id="repo" placeholder="twojanazwa/boostera-ai" autocapitalize="off">
+  <input id="tok" type="password" placeholder="Token dostępu (github_pat_…)" autocomplete="off">
+  <button id="save">Zapisz i połącz</button>
+  <p class="m">Dane zostają tylko w przeglądarce tego telefonu.</p>
+</div>
+
+<div id="mat"></div>
+
+<div class="c">
+  <h2>Dodaj materiał z linku</h2>
+  <p class="m">Wiersz trafia do listy źródeł. Generator użyje go tylko wtedy, gdy potwierdzisz prawa.</p>
+  <select id="sr"><option value="top">Klip do przerobienia</option><option value="bottom">Klip Boostery (dół)</option><option value="banner">Baner Boostery</option></select>
+  <input id="su" placeholder="Link do pliku wideo" autocapitalize="off">
+  <input id="sa" placeholder="Autor">
+  <input id="sl" placeholder="Licencja albo zgoda (opis)">
+  <select id="sk"><option value="nie">Nie mam jeszcze zgody</option><option value="tak">Mam zgodę autora albo licencję</option></select>
+  <button id="addsrc">Dodaj do listy źródeł</button>
+</div>
+
+<div class="c">
+  <h2>Generuj klipy</h2>
+  <select id="tr"><option value="split">Split screen (u góry Twój klip, na dole Boostera)</option><option value="banner">Klip z banerem na środku</option></select>
+  <input id="il" type="number" min="1" max="10" value="3" inputmode="numeric">
+  <p class="m" style="margin-top:0">Liczba klipów (1 do 10)</p>
+  <input id="ml" type="number" min="10" max="55" value="45" inputmode="numeric">
+  <p class="m" style="margin-top:0">Maksymalna długość klipu w sekundach (10 do 55)</p>
+  <label class="k"><input id="na" type="checkbox" checked> Napisy z AI</label>
+  <button id="go">Uruchom generator</button>
+</div>
+
+<div class="c">
+  <h2>Wyniki</h2>
+  <button id="rf">Odśwież status i klipy</button>
+  <div id="res" class="m"></div>
+  <p class="m">Przy gotowym klipie otwórz wydanie, tam pobierzesz plik MP4 i opis do wklejenia.</p>
+</div>
+
+<script>
+const ROLES=[["top","Twoje nagrania"],["bottom","Klipy Boostery (dół)"],["banner","Baner Boostery"]];
+const $=s=>document.querySelector(s),L=k=>localStorage.getItem(k)||"";
+function msg(t,e){const m=$("#msg");m.style.display="block";m.textContent=t;m.style.color=e?"var(--er)":"var(--ok)"}
+async function gh(p,o={}){
+  const r=await fetch("https://api.github.com"+p,{...o,headers:{Authorization:"Bearer "+L("tok"),Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",...(o.headers||{})}});
+  if(!r.ok){let t="";try{t=(await r.json()).message}catch(e){}throw new Error(r.status+" "+t)}
+  return r.status===204?null:r.json()
+}
+const rp=()=>"/repos/"+L("repo");
+function b64(f){return new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result.split(",")[1]);x.onerror=no;x.readAsDataURL(f)})}
+async function ls(role){try{return await gh(rp()+"/contents/media/"+role)}catch(e){return[]}}
+
+function build(){
+  const box=$("#mat");box.innerHTML="";
+  ROLES.forEach(([k,t])=>{
+    const c=document.createElement("div");c.className="c";
+    c.innerHTML='<h2></h2><input type="file" accept="video/*" multiple><div class="l"></div>';
+    c.querySelector("h2").textContent=t;
+    c.querySelector("input").onchange=e=>up(k,[...e.target.files],c.querySelector(".l"));
+    c.querySelector(".l").id="l_"+k;
+    box.append(c)
+  })
+}
+async function draw(role){
+  const d=$("#l_"+role);d.textContent="";
+  const a=(await ls(role)).filter(x=>x.type==="file"&&x.name!==".gitkeep");
+  if(!a.length){d.innerHTML='<p class="m">Brak plików. Wybierz wideo z telefonu powyżej.</p>';return}
+  a.forEach(x=>{
+    const r=document.createElement("div");r.className="r";
+    const s=document.createElement("span");s.textContent=x.name+" ("+(x.size/1048576).toFixed(1)+" MB)";
+    const b=document.createElement("button");b.className="s";b.textContent="Usuń";
+    b.onclick=async()=>{
+      if(!confirm("Usunąć "+x.name+"?"))return;
+      try{await gh(rp()+"/contents/"+x.path,{method:"DELETE",body:JSON.stringify({message:"usuń "+x.path,sha:x.sha})});msg("Usunięto "+x.name);draw(role)}catch(e){msg(e.message,1)}
+    };
+    r.append(s,b);d.append(r)
+  })
+}
+async function up(role,files){
+  for(const f of files){
+    if(f.size>90*1048576){msg(f.name+" jest większy niż 90 MB. Skompresuj plik i wgraj ponownie.",1);continue}
+    msg("Wysyłam "+f.name+"…");
+    try{
+      const name=f.name.replace(/[^\w.\-]+/g,"_"),path="media/"+role+"/"+name;
+      const old=(await ls(role)).find(x=>x.name===name);
+      await gh(rp()+"/contents/"+path,{method:"PUT",body:JSON.stringify({message:"wgraj "+path,content:await b64(f),sha:old&&old.sha})});
+      msg("Wgrano "+name)
+    }catch(e){msg(f.name+": "+e.message,1)}
+  }
+  draw(role)
+}
+async function addSrc(){
+  const q=s=>$(s).value.trim().replace(/"/g,'""');
+  if(!$("#su").value.trim()){msg("Wpisz link do pliku wideo.",1);return}
+  const row='"'+$("#sr").value+'","'+q("#su")+'","'+q("#sa")+'","'+q("#sl")+'","'+$("#sk").value+'"';
+  try{
+    let sha,txt="role,url,author,license,rights_ok\n";
+    try{const f=await gh(rp()+"/contents/sources.csv");sha=f.sha;txt=new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\n/g,"")),c=>c.charCodeAt(0)))}catch(e){}
+    if(!txt.endsWith("\n"))txt+="\n";
+    txt+=row+"\n";
+    await gh(rp()+"/contents/sources.csv",{method:"PUT",body:JSON.stringify({message:"dodaj źródło",content:btoa(String.fromCharCode(...new TextEncoder().encode(txt))),sha})});
+    msg("Dodano źródło do listy.");$("#su").value=""
+  }catch(e){msg(e.message,1)}
+}
+async function go(){
+  try{
+    const r=await gh(rp());
+    await gh(rp()+"/actions/workflows/boostera.yml/dispatches",{method:"POST",body:JSON.stringify({ref:r.default_branch,inputs:{tryb:$("#tr").value,ile:String($("#il").value||3),napisy:$("#na").checked?"true":"false",max_dlugosc:String($("#ml").value||45)}})});
+    msg("Generator uruchomiony. Za kilka minut odśwież wyniki.")
+  }catch(e){msg(e.message,1)}
+}
+async function res(){
+  const d=$("#res");d.textContent="Ładuję…";
+  try{
+    const [a,b]=await Promise.all([gh(rp()+"/actions/runs?per_page=5"),gh(rp()+"/releases?per_page=8")]);
+    d.textContent="";
+    const add=(t,u)=>{const r=document.createElement("div");r.className="r";const x=document.createElement("a");x.href=u;x.target="_blank";x.rel="noopener";x.textContent=t;r.append(x);d.append(r)};
+    const h=t=>{const e=document.createElement("p");e.className="m";e.style.marginTop="10px";e.textContent=t;d.append(e)};
+    h("Ostatnie uruchomienia");
+    if(!a.workflow_runs.length)h("Jeszcze nic nie uruchamiano.");
+    a.workflow_runs.forEach(w=>add((w.status==="completed"?(w.conclusion==="success"?"Gotowe, ":"Błąd, "):"W trakcie, ")+new Date(w.created_at).toLocaleString("pl-PL"),w.html_url));
+    h("Gotowe klipy");
+    if(!b.length)h("Brak wydań. Pierwsze pojawi się po udanym uruchomieniu.");
+    b.forEach(x=>add(x.name+" – klipów: "+x.assets.filter(s=>s.name.endsWith(".mp4")).length,x.html_url))
+  }catch(e){d.textContent="";msg(e.message,1)}
+}
+async function connect(){
+  localStorage.setItem("repo",$("#repo").value.trim());
+  localStorage.setItem("tok",$("#tok").value.trim());
+  try{await gh(rp());msg("Połączono z "+L("repo"));build();ROLES.forEach(r=>draw(r[0]));res()}
+  catch(e){msg("Nie udało się połączyć: "+e.message,1)}
+}
+$("#repo").value=L("repo");$("#tok").value=L("tok");
+$("#save").onclick=connect;$("#addsrc").onclick=addSrc;$("#go").onclick=go;$("#rf").onclick=res;
+build();
+if(L("tok")&&L("repo")){ROLES.forEach(r=>draw(r[0]));res()}
+</script>
+</body>
+</html>
