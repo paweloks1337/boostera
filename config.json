@@ -1,0 +1,7 @@
+{
+  "mode": "split",
+  "count": 3,
+  "captions": true,
+  "max_len": 45,
+  "whisper_model": "small"
+}
